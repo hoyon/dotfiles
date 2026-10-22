@@ -257,7 +257,7 @@ The diff window's text width, so a side window (e.g. the workspace
 sidebar) taking part of the frame is accounted for; falls back to the
 frame width when the buffer is not displayed yet."
   (if-let* ((win (get-buffer-window (current-buffer) t)))
-      (window-body-width win)
+      (window-max-chars-per-line win)
     (- (frame-width) 1)))
 
 (defun hym/git-delta-diff-refresh ()
@@ -482,7 +482,7 @@ upstream commits into the diff."
   (let ((buf (window-buffer win)))
     (and (buffer-local-value 'hym/git-delta-diff--command-fn buf)
          (not (equal (buffer-local-value 'hym/git-delta-diff--rendered-width buf)
-                     (window-body-width win))))))
+                     (window-max-chars-per-line win))))))
 
 (defun hym/git-delta-diff--refresh-visible (frame)
   "Re-render delta buffers in FRAME whose window width changed."
