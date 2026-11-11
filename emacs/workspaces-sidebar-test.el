@@ -12,6 +12,7 @@
           (hym/workspace-registry-file temp)
           (hym/workspace--registry nil)
           (hym/workspace--loaded t)
+          (hym/workspace-sidebar-frame-predicate #'always)
           (hym/workspace-sidebar--point-name nil)
           (hym/workspace-sidebar--point-line nil)
           (hym/workspace-sidebar--start-line nil))
@@ -156,6 +157,19 @@
             (should (get-buffer-window hym/workspace-sidebar-buffer-name t)))
         (when-let* ((win (get-buffer-window hym/workspace-sidebar-buffer-name t)))
           (delete-window win))))))
+
+(ert-deftest hym/workspace-sidebar-ensure-window-skips-terminal-frames ()
+  (hym/workspace-sidebar-test-with-registry
+    (let ((hym/workspace-sidebar--visible t)
+          (hym/workspace-sidebar-frame-predicate #'ignore))
+      (hym/workspace-sidebar--ensure-window)
+      (should-not (get-buffer-window hym/workspace-sidebar-buffer-name t)))))
+
+(ert-deftest hym/workspace-sidebar-set-tab-visible-skips-terminal-frames ()
+  (hym/workspace-sidebar-test-with-registry
+    (let ((hym/workspace-sidebar-frame-predicate #'ignore))
+      (hym/workspace-sidebar--set-current-tab-visible t)
+      (should-not (get-buffer-window hym/workspace-sidebar-buffer-name t)))))
 
 (ert-deftest hym/workspace-sidebar-opens-everywhere-at-startup ()
   (let ((hym/workspace-sidebar--visible nil)

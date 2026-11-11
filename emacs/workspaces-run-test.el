@@ -6,6 +6,7 @@
 (load-file (expand-file-name "git-delta.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces-worktree.el" (file-name-directory load-file-name)))
+(load-file (expand-file-name "workspaces-terminal.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces-run.el" (file-name-directory load-file-name)))
 (defvar ghostel-environment nil)
 (defvar ghostel-buffer-name "*ghostel*")
@@ -160,8 +161,30 @@
     (should-not (member "HYM_WORKSPACE_SLUG=nil" env))))
 
 (ert-deftest hym/workspace-pick-agent-single-skips-prompt ()
-  (let ((hym/workspace-agents '(("claude" . "claude"))))
-    (should (equal (hym/workspace--pick-agent) '("claude" . "claude")))))
+  (let ((hym/workspace-agents '(("claude" . "claude")))
+        (hym/workspace-terminal-backends '((ghostel . "in ghostel")))
+        (hym/workspace-terminal-backend 'ghostel))
+    (should (equal (hym/workspace--pick-agent) '("claude" "claude" ghostel)))))
+
+(ert-deftest hym/workspace-agent-choices-offer-each-agent-per-backend-default-first ()
+  (let ((hym/workspace-agents '(("claude" . "claude") ("codex" . "codex -q")))
+        (hym/workspace-terminal-backends '((ghostel . "in ghostel") (rex . "in Rex")))
+        (hym/workspace-terminal-backend 'rex))
+    (should (equal (hym/workspace--agent-choices)
+                   '(("claude" "claude" "claude" rex)
+                     ("codex" "codex" "codex -q" rex)
+                     ("claude in ghostel" "claude" "claude" ghostel)
+                     ("codex in ghostel" "codex" "codex -q" ghostel))))))
+
+(ert-deftest hym/workspace-pick-agent-returns-the-chosen-backend ()
+  (let ((hym/workspace-agents '(("claude" . "claude")))
+        (hym/workspace-terminal-backends '((ghostel . "in ghostel") (rex . "in Rex")))
+        (hym/workspace-terminal-backend 'ghostel))
+    (cl-letf (((symbol-function 'completing-read)
+               (lambda (_prompt choices &rest _)
+                 (should (equal choices '("claude" "claude in Rex")))
+                 "claude in Rex")))
+      (should (equal (hym/workspace--pick-agent) '("claude" "claude" rex))))))
 
 (ert-deftest hym/workspace-shell-quote-is-fish-safe ()
   (should (equal (hym/workspace--shell-quote "hello world") "'hello world'"))
@@ -206,54 +229,86 @@
       (fset 'hym/workspace-current orig-current)
       (fset 'hym/workspace-spawn-tab orig-spawn))))
 
+(defmacro hym/workspace-run-test-with-fake-ghostel (&rest body)
+  "Run BODY with tabs opening in place and `ghostel' faked.
+The fake records `captured-dir', `captured-env' and `captured-name', and
+switches to a fresh buffer; `ghostel-send-string' input lands in `sent'."
+  (declare (indent 0) (debug t))
+  `(let ((hym/workspace-terminal-backend 'ghostel)
+         (captured-dir nil) (captured-env nil) (captured-name nil) (sent nil)
+         (buffers nil))
+     (unwind-protect
+         (cl-letf (((symbol-function 'hym/workspace-spawn-tab)
+                    (lambda (_ws _name setup &optional _reuse) (funcall setup)))
+                   ((symbol-function 'ghostel)
+                    (lambda (&optional _fresh)
+                      (setq captured-dir default-directory
+                            captured-env ghostel-environment
+                            captured-name ghostel-buffer-name)
+                      (switch-to-buffer (car (push (generate-new-buffer " *fake-ghostel*")
+                                                   buffers)))))
+                   ((symbol-function 'ghostel-send-string)
+                    (lambda (s) (setq sent s))))
+           ,@body)
+       (mapc #'kill-buffer buffers))))
+
+(ert-deftest hym/workspace-agents-are-stilled-only-where-animations-lag ()
+  (let ((hym/workspace-agent-still-args '(("claude" . "--still"))))
+    (cl-letf (((symbol-function 'hym/terminal-animations-p)
+               (lambda (backend) (eq backend 'rex))))
+      (should (equal (hym/workspace--agent-command "claude" "claude" 'ghostel)
+                     "claude --still"))
+      (should (equal (hym/workspace--agent-command "claude" "claude" 'rex) "claude"))
+      (should (equal (hym/workspace--agent-command "goose" "goose" 'ghostel) "goose")))))
+
 (ert-deftest hym/workspace-start-agent-seeds-prompt ()
   (let ((hym/workspace--agent-state (make-hash-table :test 'equal))
-        (sent nil)
-        (captured-dir nil)
-        (captured-env nil)
-        (captured-name nil)
-        (orig-spawn (symbol-function 'hym/workspace-spawn-tab)))
-    (unwind-protect
-        (progn
-          (fset 'hym/workspace-spawn-tab (lambda (_ws _name setup) (funcall setup)))
-          (makunbound 'ghostel-environment)
-          (fset 'ghostel (lambda (&optional _fresh)
-                           (setq captured-dir default-directory
-                                 captured-env ghostel-environment
-                                 captured-name ghostel-buffer-name)))
-          (fset 'ghostel-send-string (lambda (s) (setq sent s)))
-          (hym/workspace--start-agent
-           '(:name "w" :slug "s" :type worktree :root "/tmp/w")
-           "claude" "claude" "sess-1" "it's big")
-          (should (equal captured-dir "/tmp/w"))
-          (should (equal captured-name "*w: claude*"))
-          (should (member "HYM_WORKSPACE_SLUG=s" captured-env))
-          (should (member "HYM_WORKSPACE_AGENT=claude" captured-env))
-          (should (member "HYM_WORKSPACE_AGENT_SESSION=sess-1" captured-env))
-          (should (equal sent " claude 'it'\\''s big'\n")))
-      (fset 'hym/workspace-spawn-tab orig-spawn)
-      (fmakunbound 'ghostel)
-      (fmakunbound 'ghostel-send-string))))
+        (hym/workspace-terminal-backend 'ghostel)
+        (hym/workspace-agent-still-args '(("claude" . "--still"))))
+    (hym/workspace-run-test-with-fake-ghostel
+      (makunbound 'ghostel-environment)
+      (hym/workspace--start-agent
+       '(:name "w" :slug "s" :type worktree :root "/tmp/w")
+       "claude" "claude" "sess-1" "it's big")
+      (should (equal captured-dir "/tmp/w"))
+      (should (equal captured-name "*w: claude*"))
+      (should (member "HYM_WORKSPACE_SLUG=s" captured-env))
+      (should (member "HYM_WORKSPACE_AGENT=claude" captured-env))
+      (should (member "HYM_WORKSPACE_AGENT_SESSION=sess-1" captured-env))
+      (should (equal sent " claude --still 'it'\\''s big'\n")))))
+
+(ert-deftest hym/workspace-start-agent-clears-its-badge-when-its-buffer-dies ()
+  (let ((hym/workspace--agent-state (make-hash-table :test 'equal))
+        (hym/workspace-ui-refresh-hook nil))
+    (hym/workspace-run-test-with-fake-ghostel
+      (hym/workspace--start-agent
+       '(:name "w" :slug "s" :type worktree :root "/tmp/w")
+       "claude" "claude" "sess-1")
+      (hym/workspace-agent-signal "s" "claude" "sess-1" "PermissionRequest")
+      (should (= (hash-table-count hym/workspace--agent-state) 1))
+      (kill-buffer (car buffers))
+      (should (zerop (hash-table-count hym/workspace--agent-state))))))
 
 (ert-deftest hym/workspace-run-shell-names-buffer-after-workspace ()
-  (let ((captured-name nil)
-        (captured-dir nil)
-        (orig-spawn (symbol-function 'hym/workspace-spawn-tab))
-        (orig-current (symbol-function 'hym/workspace-current)))
-    (unwind-protect
-        (progn
-          (fset 'hym/workspace-spawn-tab (lambda (_ws _name setup) (funcall setup)))
-          (fset 'hym/workspace-current
-                (lambda () '(:name "tf flows" :slug "tf_flows" :type worktree :root "/tmp/w")))
-          (fset 'ghostel (lambda (&optional _fresh)
-                           (setq captured-dir default-directory
-                                 captured-name ghostel-buffer-name)))
-          (hym/workspace-run-shell)
-          (should (equal captured-dir "/tmp/w"))
-          (should (equal captured-name "*tf flows: shell*")))
-      (fset 'hym/workspace-spawn-tab orig-spawn)
-      (fset 'hym/workspace-current orig-current)
-      (fmakunbound 'ghostel))))
+  (hym/workspace-run-test-with-fake-ghostel
+    (cl-letf (((symbol-function 'hym/workspace-current)
+               (lambda () '(:name "tf flows" :slug "tf_flows" :type worktree :root "/tmp/w"))))
+      (hym/workspace-run-shell))
+    (should (equal captured-dir "/tmp/w"))
+    (should (equal captured-name "*tf flows: shell*"))
+    (should-not sent)))
+
+(ert-deftest hym/workspace-terminals-open-in-the-default-backend ()
+  (let ((hym/workspace-terminal-backend 'elsewhere)
+        opened)
+    (cl-letf (((symbol-function 'hym/terminal-open)
+               (lambda (backend spec) (setq opened (list backend (hym/terminal-spec-name spec)))))
+              ((symbol-function 'hym/workspace-current)
+               (lambda () '(:name "w" :slug "s" :type worktree :root "/tmp/w"))))
+      (hym/workspace-run-shell)
+      (should (equal opened '(elsewhere "shell")))
+      (hym/workspace--start-agent (hym/workspace-current) "claude" "claude" nil nil 'chosen)
+      (should (equal opened '(chosen "claude"))))))
 
 (ert-deftest hym/workspace-new-from-preset-starts-agent-on-success ()
   (let* ((tmp (make-temp-file "hym-preset" t))

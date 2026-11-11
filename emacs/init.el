@@ -135,6 +135,7 @@ ones, so generated key strings and commands have to go straight to
 (load-config "git.el")
 (load-config "git-delta.el")
 (load-config "window.el")
+(load-config "tty.el")
 (load-config "project.el")
 (load-config "docs.el")
 (load-config "lang.el")
@@ -152,6 +153,7 @@ ones, so generated key strings and commands have to go straight to
 (hym/tabs-mode 1)
 
 (load-config "workspaces.el")
+(load-config "workspaces-terminal.el")
 (load-config "workspaces-sidebar.el")
 (load-config "workspaces-worktree.el")
 (load-config "workspaces-server.el")

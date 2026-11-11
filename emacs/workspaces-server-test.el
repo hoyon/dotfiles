@@ -6,14 +6,16 @@
 (load-file (expand-file-name "git-delta.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces-worktree.el" (file-name-directory load-file-name)))
+(load-file (expand-file-name "workspaces-terminal.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces-server.el" (file-name-directory load-file-name)))
 (load-file (expand-file-name "workspaces-run.el" (file-name-directory load-file-name)))
 (defvar ghostel-environment nil)
 
 (defun hym/workspace-server-test--track (workspace repo buf)
-  "Track a local server for REPO in WORKSPACE whose buffer is BUF."
-  (let ((server (hym/workspace-local-server-create
-                 :workspace workspace :repo repo :buffer (buffer-name buf))))
+  "Track a ghostel server for REPO in WORKSPACE whose buffer is BUF."
+  (let ((server (hym/workspace-server-create
+                 :workspace workspace :repo repo
+                 :terminal (hym/ghostel-terminal-create :buffer buf))))
     (puthash (list workspace repo) server hym/workspace--servers)
     server))
 
@@ -98,9 +100,9 @@
             (should (eq #'ignore (process-filter api-proc)))
             (should (eq #'ignore (process-sentinel api-proc)))
             (should-not (process-buffer api-proc))
-            (should (equal hym/workspace-server-shutdown-timeout
+            (should (equal hym/workspace-terminal-shutdown-timeout
                            (car scheduled)))
-            (should (eq #'hym/workspace--finish-killing-server
+            (should (eq #'hym/workspace--finish-killing-terminal
                         (nth 1 scheduled)))
             (should (eq api-proc (nth 2 scheduled)))
             (should (eq api-buf (nth 3 scheduled)))

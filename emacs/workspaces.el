@@ -39,10 +39,13 @@
 ;;                          archived section.
 ;;   workspaces-worktree.el git-worktree provisioning from conductor.json
 ;;                          (async), add-repo, archive/unarchive, retry.
-;;   workspaces-server.el   per-repo dev servers behind a runner interface
-;;                          (`hym/workspace-server-*' generics); one server
+;;   workspaces-terminal.el where shells, agents and servers run: the
+;;                          `hym/terminal-*' backend generics, the default
+;;                          backend setting, and the ghostel backend.
+;;   workspaces-server.el   per-repo dev servers in terminals, behind the
+;;                          `hym/workspace-server-*' generics; one server
 ;;                          per repo per host; server badge.
-;;   workspaces-run.el      ghostel shell/agent tabs; agent badge;
+;;   workspaces-run.el      shell and agent terminals; agent badge;
 ;;                          `hym/workspace-agent-signal'.
 ;;   workspaces-git.el      per-repo magit status / delta PR-diff / log.
 ;;   workspaces-notes.el    per-workspace org notes + plain scratch.
@@ -63,6 +66,7 @@
 ;;                                             never needs to know about
 ;;                                             worktrees
 ;;   `hym/workspace-agents'                    add a coding agent
+;;   `hym/workspace-terminal-backends'         add somewhere terminals can run
 ;;   `hym/workspace-ui-refresh-hook'           redraw whatever shows workspace
 ;;                                             state (the sidebar adds itself)
 ;;   `hym/workspace-teardown-functions'        stop what you started in a
@@ -73,8 +77,9 @@
 ;; directory runs them all.
 ;;
 ;; Keys (leader `SPC o'): oo sidebar, on new, oa add-repo, ob fresh branch,
-;; ot shell, or server, oc Ghostty agent, oC agent-shell, og/od/ol git
-;; status/diff/log, oN notes, os scratch; `SPC SPC' / `SPC /' find / search across the workspace;
+;; ot shell, or server, oc agent, oC agent-shell, og/od/ol git
+;; status/diff/log, oN notes, os scratch; `SPC SPC' /
+;; `SPC /' find / search across the workspace;
 ;; `SPC t j/k/t' and `SPC 1-9' switch between workspaces; `SPC 0'
 ;; switches to the non-registry general group.
 

@@ -3,19 +3,25 @@
 (require 'seq)
 (require 'subr-x)
 
-;; Declared special so our `let' binds them dynamically even before ghostel
-;; loads; without this the lexical-binding file binds them lexically and the
+;; Declared special so our `let' binds it dynamically even before agent-shell
+;; loads; without this the lexical-binding file binds it lexically and the
 ;; later defcustom errors with "Defining as dynamic an already lexical var".
-(defvar ghostel-environment)
-(defvar ghostel-buffer-name)
 (defvar agent-shell-buffer-name)
 (declare-function agent-shell-new-shell "agent-shell")
 (declare-function hym/git-branch-merge-base "git-delta")
 
 (defcustom hym/workspace-agents '(("claude" . "claude")
-                                  ("codex" . "codex -c tui.animations=false")
+                                  ("codex" . "codex")
                                   ("goose" . "goose"))
   "Alist of (NAME . SHELL-COMMAND) for agents launchable in a workspace."
+  :type '(alist :key-type string :value-type string) :group 'hym/workspace)
+
+(defcustom hym/workspace-agent-still-args
+  '(("claude" . "--settings '{\"prefersReducedMotion\":true}'")
+    ("codex" . "-c tui.animations=false"))
+  "Alist of (NAME . ARGS) turning off an agent's animations.
+They're added to its command in backends that can't keep up with them;
+see `hym/terminal-animations-p'."
   :type '(alist :key-type string :value-type string) :group 'hym/workspace)
 
 (defvar hym/workspace--agent-state (make-hash-table :test 'equal)
@@ -35,10 +41,6 @@ agent buffer is killed."
 
 (defvar hym/workspace--agent-stale-timer nil
   "Timer used to clear stale `working' agent states.")
-
-(defun hym/workspace--ghostel-environment ()
-  "Return the current Ghostel environment list, or nil before Ghostel loads."
-  (and (boundp 'ghostel-environment) ghostel-environment))
 
 (defvar-local hym/workspace--terminal-workspace nil
   "Name of the workspace whose tab spawned this terminal buffer.")
@@ -225,14 +227,25 @@ hook via `emacsclient --eval'."
 (with-eval-after-load 'hym/workspaces-sidebar
   (add-to-list 'hym/workspace-sidebar-status-functions #'hym/workspace--agent-badge))
 
+(defun hym/workspace--agent-choices ()
+  "Return (LABEL NAME COMMAND BACKEND) for each agent in each terminal backend.
+The default backend's choices come first, labelled with the bare name."
+  (mapcan (lambda (backend)
+            (mapcar (lambda (agent)
+                      (list (hym/workspace-terminal-label (car agent) backend)
+                            (car agent) (cdr agent) backend))
+                    hym/workspace-agents))
+          (hym/workspace-terminal-backend-names)))
+
 (defun hym/workspace--pick-agent ()
-  "Return a chosen (NAME . COMMAND) from `hym/workspace-agents'.
-Prompt only when more than one agent is configured."
-  (cond ((null hym/workspace-agents)
-         (user-error "No agents configured (see `hym/workspace-agents')"))
-        ((null (cdr hym/workspace-agents)) (car hym/workspace-agents))
-        (t (assoc (completing-read "Agent: " (mapcar #'car hym/workspace-agents) nil t)
-                  hym/workspace-agents))))
+  "Return a chosen (NAME COMMAND BACKEND) from the agent choices.
+Prompt only when there is more than one choice."
+  (let ((choices (hym/workspace--agent-choices)))
+    (cond ((null choices)
+           (user-error "No agents configured (see `hym/workspace-agents')"))
+          ((null (cdr choices)) (cdar choices))
+          (t (cdr (assoc (completing-read "Agent: " (mapcar #'car choices) nil t)
+                         choices))))))
 
 (defun hym/workspace--agent-session-id (name)
   "Return a fresh session id for an agent NAME."
@@ -247,26 +260,13 @@ real key rather than the literal \"nil\"."
         (format "HYM_WORKSPACE_AGENT_SESSION=%s"
                 (or session (hym/workspace--agent-session-id name)))))
 
-(defun hym/workspace--terminal-buffer-name (ws kind)
-  "Return the ghostel buffer name for a KIND terminal spawned in WS.
-Ghostel keys its numbered buffer slots on `ghostel-buffer-name', so
-let-binding this per workspace and kind yields \"*WS: KIND*<2>\" for
-the second such terminal rather than a global \"*ghostel*<N>\"."
-  (format "*%s: %s*" (hym/workspace-name ws) kind))
-
 (defun hym/workspace-run-shell ()
-  "Open a shell tab at the current workspace's root."
+  "Open a shell at the current workspace's root."
   (interactive)
   (when-let* ((ws (hym/workspace-current)))
-    (hym/workspace-spawn-tab
-     ws "shell"
-     (lambda ()
-       ;; `ghostel' with no arg reuses one global terminal; t forces a fresh
-       ;; one so each tab is its own shell.
-       (let ((default-directory (hym/workspace-root ws))
-             (ghostel-buffer-name
-              (hym/workspace--terminal-buffer-name ws "shell")))
-         (ghostel t))))))
+    (hym/workspace-terminal-open
+     (hym/terminal-spec-create :workspace ws :name "shell"
+                               :dir (hym/workspace-root ws)))))
 
 (defun hym/workspace--shell-quote (s)
   "Single-quote S for the login shell (fish), which the agent terminal runs.
@@ -283,33 +283,32 @@ history."
       (format " %s %s" command (hym/workspace--shell-quote prompt))
     command))
 
-(defun hym/workspace--start-agent (ws name command &optional session prompt)
-  "Open an agent tab in WS at its root and start NAME's COMMAND.
+(defun hym/workspace--agent-command (name command backend)
+  "Return NAME's COMMAND as run in BACKEND, stilled if BACKEND needs it."
+  (let ((still (cdr (assoc name hym/workspace-agent-still-args))))
+    (if (and still (not (hym/terminal-animations-p backend)))
+        (concat command " " still)
+      command)))
+
+(defun hym/workspace--start-agent (ws name command &optional session prompt backend)
+  "Open an agent terminal in WS at its root and start NAME's COMMAND.
 Reuse SESSION when given, else mint one. Seed PROMPT as a shell-quoted
-argument when non-blank."
-  (let ((key (hym/workspace--key ws))
-        (session (or session (hym/workspace--agent-session-id name))))
-    (hym/workspace-spawn-tab
-     ws name
-     (lambda ()
-       ;; t forces a fresh terminal so the process actually spawns and the
-       ;; injected env (HYM_WORKSPACE_SLUG) takes effect.
-       (let ((default-directory (hym/workspace-root ws))
-             (ghostel-buffer-name
-              (hym/workspace--terminal-buffer-name ws name))
-             (ghostel-environment
-              (append (hym/workspace--agent-env ws name session)
-                      (hym/workspace--ghostel-environment))))
-         (ghostel t))
-       ;; Clear agent state if the terminal dies without a clean SessionEnd,
-       ;; so a stale waiting/permission badge doesn't stick.
-       (add-hook 'kill-buffer-hook
-                 (lambda ()
-                   (hym/workspace--agent-clear-state key session)
-                   (hym/workspace-refresh-ui))
-                 nil t)
-       (ghostel-send-string
-        (concat (hym/workspace--agent-launch-string command prompt) "\n"))))))
+argument when non-blank. Open it in BACKEND, or the default backend."
+  (let* ((key (hym/workspace--key ws))
+         (session (or session (hym/workspace--agent-session-id name)))
+         (backend (or backend hym/workspace-terminal-backend))
+         (command (hym/workspace--agent-command name command backend)))
+    (hym/workspace-terminal-open
+     (hym/terminal-spec-create
+      :workspace ws :name name :dir (hym/workspace-root ws)
+      :env (hym/workspace--agent-env ws name session)
+      :initial-input (concat (hym/workspace--agent-launch-string command prompt) "\n")
+      ;; Clear agent state if the terminal dies without a clean SessionEnd,
+      ;; so a stale waiting/permission badge doesn't stick.
+      :on-exit (lambda ()
+                 (hym/workspace--agent-clear-state key session)
+                 (hym/workspace-refresh-ui)))
+     backend)))
 
 (defun hym/workspace--preset-agent-command (preset)
   "Return (NAME . COMMAND) for PRESET's agent, defaulting to the first agent."
@@ -348,8 +347,8 @@ argument when non-blank."
   "Open an agent tab at the workspace root and start the chosen agent."
   (interactive)
   (when-let* ((ws (hym/workspace-current)))
-    (let ((agent (hym/workspace--pick-agent)))
-      (hym/workspace--start-agent ws (car agent) (cdr agent)))))
+    (pcase-let ((`(,name ,command ,backend) (hym/workspace--pick-agent)))
+      (hym/workspace--start-agent ws name command nil nil backend))))
 
 (defun hym/workspace--review-scope (dir base)
   "Return the review scope plist for the checkout at DIR against BASE.
@@ -452,15 +451,15 @@ would otherwise diff against a possibly stale local base branch."
 Review branch changes against the workspace base branch when configured,
 plus uncommitted changes. Use commands from `hym/workspace-agents'."
   (interactive)
-  (let* ((ws (or (hym/workspace-current)
-                 (user-error "No current workspace")))
-         (hym/workspace-agents
-          (seq-filter (lambda (agent)
-                        (member (car agent) '("claude" "codex")))
-                      hym/workspace-agents))
-         (prompt (hym/workspace--review-prompt ws))
-         (agent (hym/workspace--pick-agent)))
-    (hym/workspace--start-agent ws (car agent) (cdr agent) nil prompt)))
+  (pcase-let* ((ws (or (hym/workspace-current)
+                       (user-error "No current workspace")))
+               (hym/workspace-agents
+                (seq-filter (lambda (agent)
+                              (member (car agent) '("claude" "codex")))
+                            hym/workspace-agents))
+               (prompt (hym/workspace--review-prompt ws))
+               (`(,name ,command ,backend) (hym/workspace--pick-agent)))
+    (hym/workspace--start-agent ws name command nil prompt backend)))
 
 (defun hym/workspace-run-agent-shell ()
   "Open an `agent-shell' tab at the workspace root."

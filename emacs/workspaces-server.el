@@ -5,11 +5,11 @@
 ;; Runs a repo's conductor `run' script as a workspace server and tracks it
 ;; for the sidebar badge, restarts and teardown.
 ;;
-;; A server is a `hym/workspace-server' record.  How and where it runs
-;; belongs to its runner: a struct type that :includes the record and
-;; implements the `hym/workspace-server-*' generics.
-;; `hym/workspace--make-server' picks the runner for a workspace;
-;; everything else here only goes through the generics.
+;; A server is a `hym/workspace-server' record holding the terminal it
+;; runs in, opened in `hym/workspace-terminal-backend' (see
+;; workspaces-terminal.el).  Everything here goes through the
+;; `hym/workspace-server-*' generics, which a record type that :includes
+;; this one can override.
 ;;
 ;; Worktrees of one repo share its dev ports, so a host runs at most one
 ;; server per repo: starting one stops the same repo's server in any other
@@ -19,14 +19,6 @@
 (require 'cl-lib)
 (require 'seq)
 (require 'subr-x)
-
-;; Declared special so our `let' binds them dynamically even before
-;; ghostel-compile.el (autoloaded) defines `ghostel-compile-buffer-name';
-;; without this the lexical-binding file binds it lexically and the later
-;; defcustom errors with "Defining as dynamic an already lexical var".
-(defvar ghostel-compile-buffer-name)
-(defvar ghostel-environment)
-(declare-function hym/workspace--ghostel-environment "workspaces-run")
 
 (defcustom hym/workspace-server-environments-file
   (expand-file-name "server-environments.eld" hym/workspace-home)
@@ -40,107 +32,32 @@ take effect without restarting Emacs."
   "Seconds to wait between starting servers during a bulk restart."
   :type 'number :group 'hym/workspace)
 
-(defcustom hym/workspace-server-shutdown-timeout 3
-  "Seconds to let a server exit after SIGTERM before sending SIGKILL."
-  :type 'number :group 'hym/workspace)
+;;;; Server records
 
-;;;; Server records and runners
-
-(cl-defstruct (hym/workspace-server (:constructor nil) (:copier nil))
-  "A workspace server.  WORKSPACE is the workspace key, REPO the repo name."
-  workspace repo)
+(cl-defstruct (hym/workspace-server (:constructor hym/workspace-server-create)
+                                    (:copier nil))
+  "A workspace server.  WORKSPACE is the workspace key, REPO the repo name,
+TERMINAL the `hym/terminal' it runs in once started."
+  workspace repo terminal)
 
 (cl-defgeneric hym/workspace-server-host (server)
-  "Return the host SERVER runs on, or nil for this machine.")
+  "Return the host SERVER runs on, or nil for this machine."
+  (hym/terminal-host (hym/workspace-server-terminal server)))
 
 (cl-defgeneric hym/workspace-server-live-p (server)
-  "Return non-nil while SERVER is running.")
-
-(cl-defgeneric hym/workspace-server-launch (server dir command env)
-  "Start SERVER running COMMAND in DIR, showing it in the selected tab.
-ENV is a list of extra \"KEY=VALUE\" strings.  Call
-`hym/workspace-refresh-ui' when the server exits.")
+  "Return non-nil while SERVER is running."
+  (when-let* ((terminal (hym/workspace-server-terminal server)))
+    (hym/terminal-live-p terminal)))
 
 (cl-defgeneric hym/workspace-server-stop (server after-stop)
-  "Stop SERVER, calling AFTER-STOP (when non-nil) once it has gone.")
-
-(cl-defstruct (hym/workspace-local-server
-               (:include hym/workspace-server)
-               (:constructor hym/workspace-local-server-create)
-               (:copier nil))
-  "A server running in a `ghostel-compile' buffer named BUFFER."
-  buffer)
-
-(cl-defmethod hym/workspace-server-host ((_server hym/workspace-local-server))
-  nil)
-
-(defun hym/workspace--local-server-process (server)
-  "Return SERVER's buffer and process as (BUFFER . PROCESS), either nil."
-  (let ((buf (get-buffer (hym/workspace-local-server-buffer server))))
-    (cons buf (and buf (get-buffer-process buf)))))
-
-(cl-defmethod hym/workspace-server-live-p ((server hym/workspace-local-server))
-  (process-live-p (cdr (hym/workspace--local-server-process server))))
-
-(cl-defmethod hym/workspace-server-launch ((server hym/workspace-local-server)
-                                           dir command env)
-  (let ((bufname (hym/workspace-local-server-buffer server)))
-    (let ((default-directory dir)
-          (ghostel-compile-buffer-name bufname)
-          (ghostel-environment
-           (append env (hym/workspace--ghostel-environment))))
-      (ghostel-compile command t))
-    ;; ghostel-compile splits; make its output fill the new tab's main
-    ;; window instead of sitting beside the cloned old buffer. The
-    ;; sidebar survives via its no-delete-other-windows parameter.
-    (when-let* ((buf (get-buffer bufname)))
-      (switch-to-buffer buf)
-      (delete-other-windows)
-      (when-let* ((proc (get-buffer-process buf)))
-        (add-function :after (process-sentinel proc)
-                      (lambda (&rest _) (hym/workspace-refresh-ui)))))))
-
-(defun hym/workspace--finish-killing-server (proc buf &optional after-kill)
-  "Force-kill PROC if necessary, clean up BUF, then call AFTER-KILL."
-  (when (process-live-p proc)
-    (ignore-errors (kill-process proc)))
-  (when (buffer-live-p buf)
-    (kill-buffer buf))
-  (when after-kill
-    (funcall after-kill)))
-
-(cl-defmethod hym/workspace-server-stop ((server hym/workspace-local-server)
-                                         after-stop)
-  "Send SIGTERM, then SIGKILL after `hym/workspace-server-shutdown-timeout'.
-The retired buffer is cleaned up after that timeout."
-  (pcase-let ((`(,buf . ,proc) (hym/workspace--local-server-process server)))
-    (if (process-live-p proc)
-        (progn
-          (set-process-query-on-exit-flag proc nil)
-          ;; Ghostel's normal process filter renders every shutdown message,
-          ;; and its compile sentinel synchronously redraws and parses the
-          ;; whole buffer on exit.  Detach both before signalling so a noisy
-          ;; or large server shutdown cannot monopolize Emacs.
-          (set-process-filter proc #'ignore)
-          (set-process-sentinel proc #'ignore)
-          (set-process-buffer proc nil)
-          (ignore-errors (signal-process proc 'SIGTERM))
-          (when (buffer-live-p buf)
-            (kill-buffer buf))
-          (run-at-time hym/workspace-server-shutdown-timeout nil
-                       #'hym/workspace--finish-killing-server
-                       proc buf after-stop))
-      (when (buffer-live-p buf)
-        (kill-buffer buf))
-      (when after-stop
-        (funcall after-stop)))))
+  "Stop SERVER, calling AFTER-STOP (when non-nil) once it has gone."
+  (if-let* ((terminal (hym/workspace-server-terminal server)))
+      (hym/terminal-stop terminal after-stop)
+    (when after-stop (funcall after-stop))))
 
 (defun hym/workspace--make-server (ws repo)
   "Return an unstarted server record for REPO in WS."
-  (let ((key (hym/workspace--key ws)))
-    (hym/workspace-local-server-create
-     :workspace key :repo repo
-     :buffer (format "*ws-server: %s/%s*" key repo))))
+  (hym/workspace-server-create :workspace (hym/workspace--key ws) :repo repo))
 
 ;;;; Tracking
 
@@ -267,19 +184,20 @@ When DEFER-REFRESH is non-nil, leave the redraw to the caller."
              (funcall then))))))))
 
 (defun hym/workspace--spawn-server (ws server)
-  "Launch SERVER in WS's server tab for its repo, reusing any existing one."
+  "Launch SERVER in a terminal for its repo, reusing any tab it had."
   (let ((repo (hym/workspace-server-repo server)))
-    (hym/workspace-spawn-tab
-     ws (format "server:%s" repo)
-     (lambda ()
-       (hym/workspace-server-launch
-        server
-        (expand-file-name repo (hym/workspace-root ws))
-        (hym/workspace--repo-run-script repo)
-        (hym/workspace--server-environment repo))
-       (puthash (hym/workspace--server-id server) server hym/workspace--servers)
-       (hym/workspace-refresh-ui))
-     t)))
+    (setf (hym/workspace-server-terminal server)
+          (hym/workspace-terminal-open
+           (hym/terminal-spec-create
+            :workspace ws
+            :name (format "server:%s" repo)
+            :dir (expand-file-name repo (hym/workspace-root ws))
+            :command (hym/workspace--repo-run-script repo)
+            :env (hym/workspace--server-environment repo)
+            :on-exit #'hym/workspace-refresh-ui
+            :reuse-tab t)))
+    (puthash (hym/workspace--server-id server) server hym/workspace--servers)
+    (hym/workspace-refresh-ui)))
 
 (defun hym/workspace--start-server (ws repo)
   "Start REPO's server in WS, first stopping any server it conflicts with."

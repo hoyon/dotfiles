@@ -259,6 +259,15 @@ point in sync."
   "Whether the sidebar should be shown, so it survives tab-config restores.
 The sidebar starts visible by default.")
 
+(defvar hym/workspace-sidebar-frame-predicate #'display-graphic-p
+  "Function of no arguments deciding whether the selected frame gets a sidebar.
+Terminal frames are for quick browsing inside a terminal multiplexer, which
+already lists the workspaces.")
+
+(defun hym/workspace-sidebar--wanted-p (visible)
+  "Return non-nil when the selected frame should show the sidebar given VISIBLE."
+  (and visible (funcall hym/workspace-sidebar-frame-predicate)))
+
 (defun hym/workspace-sidebar--show ()
   ;; Displaying the buffer in a fresh window reports a scroll to the top.
   (let ((start-line hym/workspace-sidebar--start-line)
@@ -275,7 +284,7 @@ The sidebar starts visible by default.")
 
 (defun hym/workspace-sidebar--set-current-tab-visible (visible)
   "Show the sidebar in the current tab when VISIBLE, otherwise hide it."
-  (if visible
+  (if (hym/workspace-sidebar--wanted-p visible)
       (unless (get-buffer-window hym/workspace-sidebar-buffer-name)
         (hym/workspace-sidebar--show))
     (when-let* ((win (get-buffer-window hym/workspace-sidebar-buffer-name)))
@@ -326,7 +335,7 @@ puts it back."
   "Re-display the sidebar in its side window when it should be visible.
 A tab is a saved window configuration, so opening or switching tabs
 restores a layout without the side window; this puts it back."
-  (when (and hym/workspace-sidebar--visible
+  (when (and (hym/workspace-sidebar--wanted-p hym/workspace-sidebar--visible)
              (not (get-buffer-window hym/workspace-sidebar-buffer-name)))
     (hym/workspace-sidebar--show))
   (hym/workspace-sidebar--fix-width))
