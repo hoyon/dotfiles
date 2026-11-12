@@ -9,7 +9,7 @@
 ;;
 ;; A backend is a symbol with methods on the `hym/terminal-*' generics,
 ;; listed in `hym/workspace-terminal-backends'.  Ghostel, defined here, is
-;; the built-in one.  Wherever nothing asks,
+;; the built-in one; workspaces-rex.el adds Rex.  Wherever nothing asks,
 ;; terminals open in `hym/workspace-terminal-backend'.
 
 ;;; Code:

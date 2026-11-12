@@ -136,6 +136,7 @@ ones, so generated key strings and commands have to go straight to
 (load-config "git-delta.el")
 (load-config "window.el")
 (load-config "tty.el")
+(load-config "rex.el")
 (load-config "project.el")
 (load-config "docs.el")
 (load-config "lang.el")
@@ -161,6 +162,8 @@ ones, so generated key strings and commands have to go straight to
 (load-config "workspaces-git.el")
 (load-config "workspaces-notes.el")
 (load-config "workspaces-project.el")
+(load-config "workspaces-rex.el")
+(setq hym/workspace-terminal-backend 'rex)
 (load-config "ghostel-monitor.el")
 (hym/workspace-mode 1)
 (hym/leader-def
@@ -183,6 +186,7 @@ ones, so generated key strings and commands have to go straight to
   "ol" 'hym/workspace-git-log
   "oN" 'hym/workspace-notes
   "os" 'hym/workspace-scratch
+  "ox" 'hym/workspace-rex-open
   "tj" 'hym/workspace-prev
   "tk" 'hym/workspace-next
   "tt" 'hym/workspace-switch

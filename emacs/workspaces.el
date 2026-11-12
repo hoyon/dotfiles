@@ -51,6 +51,9 @@
 ;;   workspaces-notes.el    per-workspace org notes + plain scratch.
 ;;   workspaces-project.el  workspace-wide find-file / ripgrep across every
 ;;                          sub-repo plus the root's loose files.
+;;   workspaces-rex.el      a Rex session per workspace, opening with an
+;;                          emacs window (a terminal frame of this Emacs);
+;;                          the `rex' terminal backend.
 ;;   claude/hooks/          hym-agent-hook + install-hooks: Claude/Codex/goose
 ;;                          lifecycle events -> emacsclient ->
 ;;                          `hym/workspace-agent-signal'.
@@ -78,7 +81,7 @@
 ;;
 ;; Keys (leader `SPC o'): oo sidebar, on new, oa add-repo, ob fresh branch,
 ;; ot shell, or server, oc agent, oC agent-shell, og/od/ol git
-;; status/diff/log, oN notes, os scratch; `SPC SPC' /
+;; status/diff/log, oN notes, os scratch, ox open in Rex; `SPC SPC' /
 ;; `SPC /' find / search across the workspace;
 ;; `SPC t j/k/t' and `SPC 1-9' switch between workspaces; `SPC 0'
 ;; switches to the non-registry general group.
