@@ -110,6 +110,13 @@ end
 -- Emacs opens the workspace as a tab group named after it, or with no
 -- workspace, the focused pane's directory. emacsclient's -a '' starts an
 -- Emacs daemon when none is running.
+--
+-- The pane starts at 80x24 and only gets its real size once the window is
+-- selected below. Emacs drops a resize that lands while it's still setting
+-- up the frame's tty, leaving the frame at 80x24 for good, so emacsclient
+-- waits for the real size first, giving up after 2s.
+local AWAIT_PANE_SIZE = 'i=0; while [ "$(stty size)" = "24 80" ] && [ $i -lt 40 ]; do sleep 0.05; i=$((i + 1)); done; exec "$@"'
+
 rex.action({
   name = "new_emacs_tab",
   title = "New Emacs Tab",
@@ -137,7 +144,7 @@ rex.action({
           -- program as login and neither shows Emacs nor routes cmd+hjkl to it.
           options = {
             shell = find_program("fish"),
-            command = { "emacsclient", "-t", "-a", "", "--eval", elisp },
+            command = { "/bin/sh", "-c", AWAIT_PANE_SIZE, "sh", "emacsclient", "-t", "-a", "", "--eval", elisp },
             cwd = directory,
           },
         },
