@@ -1,22 +1,16 @@
 #!/bin/sh
-# Signal the Emacs workspace harness of a coding-agent lifecycle event.
+# Report a coding-agent lifecycle event to hym, which shows each agent's
+# state (working, waiting, needs permission…) wherever workspaces are shown.
 # Registered in ~/.claude/settings.json, ~/.codex/hooks.json, and as a goose
 # plugin under ~/.agents/plugins/hym-agent-hook (see the install-hooks script
 # alongside this file). Claude/Codex pass the event name as $1; goose passes a
-# JSON payload on stdin.
-# Inert unless HYM_WORKSPACE_SLUG is set (only Emacs-spawned agent terminals
-# set it), so it coexists with other agents' hooks.
-[ -n "$HYM_WORKSPACE_SLUG" ] || exit 0
-event="$1"
-# Fall back to the stdin payload. Claude/Codex use hook_event_name; goose uses
-# event per its hook payload schema.
-[ -n "$event" ] || event=$(jq -r '.hook_event_name // .event // empty' 2>/dev/null)
-[ -n "$event" ] || exit 0
-case "$event" in *[!A-Za-z_]*) exit 0 ;; esac
-agent="${HYM_WORKSPACE_AGENT:-agent}"
-session="${HYM_WORKSPACE_AGENT_SESSION:-default}"
-case "$HYM_WORKSPACE_SLUG" in *[!A-Za-z0-9_.:@+-]*) exit 0 ;; esac
-case "$agent" in *[!A-Za-z0-9_.:@+-]*) exit 0 ;; esac
-case "$session" in *[!A-Za-z0-9_.:@+-]*) exit 0 ;; esac
-emacsclient --eval "(hym/workspace-agent-signal \"$HYM_WORKSPACE_SLUG\" \"$agent\" \"$session\" \"$event\")" >/dev/null 2>&1 || true
-exit 0
+# JSON payload on stdin, which `hym agent-signal` reads itself.
+# Inert outside agents hym started and Rex panes, so it coexists with other
+# agents' hooks. In a Rex pane, an agent started by hand is taken into the
+# workspace it's in.
+# hym sets HYM_BIN for its own agents because hym may not be on PATH; one
+# started by hand looks for it there.
+[ -n "$HYM_PROCESS_INSTANCE" ] || [ -n "$REX_BLOCK" ] || exit 0
+hym="${HYM_BIN:-hym}"
+command -v "$hym" >/dev/null 2>&1 || exit 0
+exec "$hym" agent-signal "$@"

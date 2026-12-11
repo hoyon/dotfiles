@@ -1,8 +1,7 @@
 #!/bin/sh
 # Install hym-agent-hook into Claude Code (~/.claude/settings.json), Codex
 # (~/.codex/hooks.json), and goose (~/.agents/plugins/hym-agent-hook) so agent
-# lifecycle events signal the Emacs workspace harness. Run this once per
-# machine:
+# lifecycle events reach hym. Run this once per machine:
 #
 #     ~/dotfiles/claude/hooks/install-hooks
 #
@@ -53,7 +52,7 @@ install_goose_plugin() {
 {
   "name": "hym-agent-hook",
   "version": "0.1.0",
-  "description": "Signal the Emacs workspace harness from goose lifecycle events"
+  "description": "Report goose lifecycle events to hym"
 }
 JSON
   tmp=$(mktemp)
