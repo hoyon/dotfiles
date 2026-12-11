@@ -96,19 +96,20 @@
         (_ "ESC→auto"))))
 
   ;; Redisplay selects each window while evaluating its mode line, so this
-  ;; reads the workspace of the frame being drawn, not the focused one.
-  (telephone-line-defsegment* hym/telephone-line-workspace-segment ()
-    "Name of the workspace this window's tab belongs to."
-    (when-let* (((fboundp 'hym/workspace-current))
-                (ws (hym/workspace-current)))
-      (hym/workspace-name ws)))
+  ;; reads the tab group of the frame being drawn, not the focused one.
+  (telephone-line-defsegment* hym/telephone-line-tab-group-segment ()
+    "Name of the tab group this window's tab belongs to, unless it's the catch-all."
+    (when-let* (((fboundp 'hym/tab-group))
+                (group (hym/tab-group))
+                ((not (equal group hym/default-tab-group))))
+      group))
 
   (with-eval-after-load 'flymake
     (setq flymake-mode-line-format nil))
 
   (setq telephone-line-lhs
       '((evil   . (telephone-line-evil-tag-segment))
-        (accent . (hym/telephone-line-workspace-segment
+        (accent . (hym/telephone-line-tab-group-segment
                    telephone-line-process-segment
                    hym/telephone-line-ghostel-escape-segment
                    telephone-line-minor-mode-segment))

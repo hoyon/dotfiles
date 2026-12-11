@@ -19,7 +19,7 @@ test:
 	done; \
 	exit $$fail
 
-# make one T=workspaces-run-test.el
+# make one T=tabs-test.el
 .PHONY: one
 one:
 	@$(EMACS) $(EMACSFLAGS) -l "$(T)" -f ert-run-tests-batch-and-exit

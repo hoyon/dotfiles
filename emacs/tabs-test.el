@@ -210,3 +210,55 @@
             (should (buffer-live-p file)))
         (dolist (buf (list terminal shared file))
           (when (buffer-live-p buf) (kill-buffer buf)))))))
+
+(ert-deftest hym/tab-select-group-numbers-groups-as-the-bar-does ()
+  (hym/tabs-test-with-clean-frame
+    (tab-bar-change-tab-group hym/default-tab-group)
+    (hym/tabs-test-create "one" "first")
+    (hym/tabs-test-create "two" "second")
+    (hym/tab-switch-to-default-group)
+    (hym/tab-select-group 2)
+    (should (equal (hym/tab-group) "second"))
+    (hym/tab-select-group 1)
+    (should (equal (hym/tab-group) "first"))
+    (hym/tab-select-group 3)
+    (should (equal (hym/tab-group) "first"))))
+
+(ert-deftest hym/tab-bar-shows-only-the-current-groups-tabs ()
+  (hym/tabs-test-with-clean-frame
+    (tab-bar-change-tab-group hym/default-tab-group)
+    (tab-bar-rename-tab "elsewhere")
+    (hym/tabs-test-create "here" "group")
+    (hym/tabs-test-create "also-here" "group")
+    (let ((bar (format "%s" (hym/tab-format-current-group-tabs))))
+      (should (string-match-p "also-here" bar))
+      (should (string-match-p "«1 here»" bar))
+      (should-not (string-match-p "elsewhere" bar)))))
+
+(ert-deftest hym/open-project-tab-starts-the-group-in-place-of-the-starting-tab ()
+  (hym/tabs-test-with-clean-frame
+    (cl-letf (((symbol-function 'dired) #'ignore))
+      (hym/open-project-tab temporary-file-directory "project"))
+    (should (equal (hym/tab-group) "project"))
+    (should (equal (hym/tabs-test-current-name) "files"))
+    (should (equal (hym/tab-groups) '("project")))))
+
+(ert-deftest hym/open-project-tab-switches-to-a-group-already-open ()
+  (hym/tabs-test-with-clean-frame
+    (hym/tabs-test-create "files" "project")
+    (hym/tabs-test-create "notes" "project")
+    (hym/tab-switch-to-default-group)
+    (hym/tab-new-in-default-group)
+    (let ((tab-count (length (funcall tab-bar-tabs-function))))
+      (cl-letf (((symbol-function 'dired) #'ignore))
+        (hym/open-project-tab temporary-file-directory "project"))
+      (should (equal (hym/tabs-test-current-name) "notes"))
+      (should (= (length (funcall tab-bar-tabs-function)) (1- tab-count))))))
+
+(ert-deftest hym/open-project-tab-without-a-group-stays-in-the-starting-tab ()
+  (hym/tabs-test-with-clean-frame
+    (let (shown)
+      (cl-letf (((symbol-function 'dired) (lambda (dir) (setq shown dir))))
+        (hym/open-project-tab temporary-file-directory nil))
+      (should (equal shown temporary-file-directory))
+      (should (= (length (funcall tab-bar-tabs-function)) 1)))))

@@ -14,7 +14,18 @@
         tab-bar-tab-hints t
         tab-bar-auto-width nil
         tab-bar-separator " "
-        tab-bar-format '(tab-bar-format-tabs-groups tab-bar-separator)))
+        tab-bar-format '(hym/tab-format-current-group-tabs tab-bar-separator)))
+
+(defun hym/tab-format-current-group-tabs ()
+  "Tab-bar format function emitting items for only the current group's tabs."
+  (let ((group (hym/tab-group))
+        (i 0)
+        (items nil))
+    (dolist (tab (funcall tab-bar-tabs-function))
+      (setq i (1+ i))
+      (when (equal (hym/tab-group tab) group)
+        (setq items (append items (tab-bar--format-tab tab i)))))
+    items))
 
 (define-minor-mode hym/tabs-mode
   "Enable custom grouped tab-bar behavior."
@@ -198,12 +209,19 @@
     (when global-pos
       (tab-bar-select-tab global-pos))))
 
+(defun hym/tab-numbered-groups ()
+  "Return the tab groups numbered from 1, which is all but the catch-all."
+  (remove hym/default-tab-group (hym/tab-groups)))
+
 (defun hym/tab-select-group (n)
-  "Select the last active tab of the N'th tab group (1-based)."
+  "Select the last active tab of the N'th numbered tab group (1-based)."
   (interactive "nGroup number: ")
-  (let ((group (nth (1- n) (hym/tab-groups))))
-    (when group
-      (hym/tab-group-switch-to group))))
+  (when-let* ((group (nth (1- n) (hym/tab-numbered-groups))))
+    (hym/tab-group-switch-to group)))
+
+(defun hym/tab-select-group-command (n)
+  "Return a command selecting the Nth numbered tab group."
+  (lambda () (interactive) (hym/tab-select-group n)))
 
 (defun hym/tab-create (name)
   "Create a tab named NAME unless it already exists."
@@ -231,6 +249,24 @@ Called interactively, GROUP is prompted for."
     (dired dir)
     (tab-bar-rename-tab (file-name-nondirectory (directory-file-name dir)))
     (hym/raise-frame)))
+
+(defun hym/open-project-tab (dir &optional group)
+  "Show DIR in the frame emacsclient has just opened.
+With GROUP, switch to that tab group, or start it with a dired tab at DIR,
+and close the frame's starting tab, which belongs to no group of its own.
+Without GROUP, show DIR in dired in the starting tab."
+  (if (not group)
+      (dired dir)
+    (let ((starting-id (hym/tab-id (tab-bar--current-tab-find))))
+      (if (member group (hym/tab-groups))
+          (hym/tab-group-switch-to group)
+        (hym/tab-new-in-group group)
+        (dired dir)
+        (tab-bar-rename-tab "files"))
+      (when-let* ((position (hym/tab-position-by-id starting-id)))
+        (unless (equal (hym/tab-group (nth (1- position) (funcall tab-bar-tabs-function)))
+                       group)
+          (tab-bar-close-tab position))))))
 
 (defun hym/open-dir-in-default-tab-group (dir)
   "Open DIR in a new Dired tab in the catch-all tab group."
@@ -347,8 +383,16 @@ kept."
     "tx" 'tab-close
     "tC" 'hym/tab-close-current-group
     "tr" 'tab-bar-rename-tab
-    "tn" 'tab-new)
+    "tn" 'tab-new
+    "tj" 'hym/tab-switch-to-prev-group
+    "tk" 'hym/tab-switch-to-next-group
+    "tt" 'hym/tab-switch-to-group
+    "0" 'hym/tab-switch-to-default-group)
   (apply #'hym/leader-apply (hym/tabs--number-bindings "t%d"))
+  (apply #'hym/leader-apply
+         (mapcan (lambda (n)
+                   (list (number-to-string n) (hym/tab-select-group-command n)))
+                 (number-sequence 1 9)))
 
   ;; Use cmd+number to change tab.
   (apply #'general-define-key (hym/tabs--number-bindings "s-%d"))
@@ -447,12 +491,9 @@ was supplied explicitly, or when the current tab is the last in its group."
 
 (defun tab-bar-tab-group-format-default (tab _i &optional current-p)
   (let* ((group (hym/tab-group tab))
-         (groups (seq-remove
-                  (lambda (name) (equal name hym/default-tab-group))
-                  (hym/tab-groups)))
          (group-n (if (equal group hym/default-tab-group)
                       0
-                    (1+ (seq-position groups group #'string=)))))
+                    (1+ (seq-position (hym/tab-numbered-groups) group #'string=)))))
     (propertize
      (format "┃%d %s┃" group-n group)
      'face (if current-p 'tab-bar-tab-group-current 'tab-bar-tab-group-inactive)

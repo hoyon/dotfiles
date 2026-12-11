@@ -137,7 +137,7 @@ ones, so generated key strings and commands have to go straight to
 (load-config "window.el")
 (load-config "tty.el")
 (load-config "rex.el")
-(load-config "project.el")
+(load-config "projects.el")
 (load-config "docs.el")
 (load-config "lang.el")
 (load-config "markdown.el")
@@ -152,51 +152,6 @@ ones, so generated key strings and commands have to go straight to
 
 (load-config "tabs.el")
 (hym/tabs-mode 1)
-
-(load-config "workspaces.el")
-(load-config "workspaces-terminal.el")
-(load-config "workspaces-sidebar.el")
-(load-config "workspaces-worktree.el")
-(load-config "workspaces-server.el")
-(load-config "workspaces-run.el")
-(load-config "workspaces-git.el")
-(load-config "workspaces-notes.el")
-(load-config "workspaces-project.el")
-(load-config "workspaces-rex.el")
-(setq hym/workspace-terminal-backend 'rex)
-(load-config "ghostel-monitor.el")
-(hym/workspace-mode 1)
-(hym/leader-def
-  "oo" 'hym/workspace-sidebar-toggle
-  "on" 'hym/workspace-new
-  "oa" 'hym/workspace-add-repo
-  "ob" 'hym/workspace-reset-worktree
-  "ot" 'hym/workspace-run-shell
-  "or" 'hym/workspace-run-server
-  "oR" 'hym/workspace-run-all-servers
-  "oX" 'hym/workspace-restart-running-servers
-  "ok" 'hym/workspace-kill-server
-  "oc" 'hym/workspace-run-agent
-  "ov" 'hym/workspace-run-review
-  "oC" 'hym/workspace-run-agent-shell
-  "oP" 'hym/workspace-new-from-preset
-  "og" 'hym/workspace-git-status
-  "od" 'hym/workspace-git-diff
-  "oD" 'hym/workspace-git-diff-unstaged-with-untracked
-  "ol" 'hym/workspace-git-log
-  "oN" 'hym/workspace-notes
-  "os" 'hym/workspace-scratch
-  "ox" 'hym/workspace-rex-open
-  "tj" 'hym/workspace-prev
-  "tk" 'hym/workspace-next
-  "tt" 'hym/workspace-switch
-  "0" 'hym/tab-switch-to-default-group)
-
-(apply #'hym/leader-apply
-       (mapcan (lambda (n)
-                 (list (number-to-string n)
-                       (hym/workspace-select-index-command n)))
-               (number-sequence 1 9)))
 
 (defun hym/grep-for-symbol-at-point ()
   (interactive)
@@ -246,7 +201,7 @@ ones, so generated key strings and commands have to go straight to
   ":" 'execute-extended-command
   "," 'consult-buffer
   "<" 'consult-fd
-  "SPC" 'hym/workspace-find-file
+  "SPC" 'project-find-file
   "/" 'consult-ripgrep
   "fs" 'evil-write
   "fy" 'hym/copy-buffer-file-name

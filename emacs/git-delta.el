@@ -307,14 +307,11 @@ Reuse an existing tab only when it belongs to the current group."
       (switch-to-buffer-other-tab buf)
       (tab-bar-rename-tab "delta"))))
 
-(defun hym/git-delta-diff--workspace-name ()
-  "Return the current workspace name, or the current tab group as a fallback."
-  (if-let* ((ws (and (fboundp 'hym/workspace-current)
-                    (hym/workspace-current))))
-      (hym/workspace-name ws)
-    (if (fboundp 'hym/tab-group)
-        (hym/tab-group)
-      "global")))
+(defun hym/git-delta-diff--tab-group ()
+  "Return the current tab group."
+  (if (fboundp 'hym/tab-group)
+      (hym/tab-group)
+    "global"))
 
 (defun hym/git-delta-diff-buffer (args buf-name command-fn)
   "Set up a delta diff buffer and return it, WITHOUT running delta.
@@ -329,7 +326,7 @@ frame's. ARGS, BUF-NAME and COMMAND-FN are as described in
          (buf (get-buffer-create
                (format "*delta-diff[%s]: %s/%s*"
                        diff-type
-                       (hym/git-delta-diff--workspace-name)
+                       (hym/git-delta-diff--tab-group)
                        (project-name (project-current))))))
     (with-current-buffer buf
       (hym/git-delta-diff-mode)
