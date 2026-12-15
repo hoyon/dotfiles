@@ -1,2 +1,9 @@
 .DS_Store
 /emacs/agent/
+
+# Only track Pi extensions, not credentials or session data.
+/pi/.pi/*
+!/pi/.pi/agent/
+/pi/.pi/agent/*
+!/pi/.pi/agent/extensions/
+!/pi/.pi/agent/AGENTS.md
