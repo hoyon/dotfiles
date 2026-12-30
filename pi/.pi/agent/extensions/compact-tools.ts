@@ -77,7 +77,8 @@ class Transcript {
       this.order.push(undefined);
     } else {
       for (const part of message.content) {
-        if (part.type === 'text' && part.text.trim()) this.order.push(undefined);
+        if ((part.type === 'text' && part.text.trim()) ||
+            (part.type === 'thinking' && part.thinking.trim())) this.order.push(undefined);
         if (part.type !== 'toolCall') continue;
         const group = this.tools.has(part.name) ? caption(part.name, part.arguments).group : undefined;
         if (group !== undefined) this.positions.set(part.id, this.order.length);
