@@ -1,3 +1,6 @@
+# Prompt workers only need Fish's autoloaded functions.
+set -q __prompt_worker; and return
+
 set fish_greeting ""
 
 set SHELL (which fish)
@@ -124,11 +127,6 @@ set -g man_blink -o red
 set -g man_bold -o magenta
 set -g man_standout -b white 586e75
 set -g man_underline -u 586e75
-
-# Tide prompt
-set -g tide_character_vi_icon_default "❯"
-set -g tide_character_color "brmagenta"
-set -g tide_right_prompt_items status cmd_duration context jobs gcloud aws time
 
 # switch to /bin/sh for dumb terminals (eg emacs tramp mode)
 if test "$TERM" = "dumb"
