@@ -72,7 +72,6 @@ set _extra_paths \
     ~/.cargo/bin \
     /opt/homebrew/opt/rustup/bin \
     ~/go/bin \
-    ~/.nimble/bin \
     ~/.yarn/bin \
     ~/.bun/bin \
     ~/scripts/bin
