@@ -16,7 +16,6 @@ set -x THEFUCK_PRIORITY "git_hook_bypass=1100"
 set -x CPM_SOURCE_CACHE "$HOME/.cache/CPM" # CMake Package Manager
 set -x GODOT "$HOME/.config/godotenv/godot/bin"
 set -x npm_config_prefix "$HOME/.local"
-set -x ASDF_NODEJS_AUTO_ENABLE_COREPACK 1
 
 if type -q fd
     set -x FZF_DEFAULT_COMMAND 'fd --type f'
@@ -85,26 +84,30 @@ for p in $_extra_paths
 end
 set --erase _extra_paths
 
-# asdf — must be last to ensure shims take priority
-if test -e ~/.asdf/asdf.fish
-    source ~/.asdf/asdf.fish
-else if test -e /opt/asdf-vm/asdf.fish
-    source /opt/asdf-vm/asdf.fish
-end
-
-if type -q asdf
-    if test -z $ASDF_DATA_DIR
-        set _asdf_shims "$HOME/.asdf/shims"
+# Initialize the version manager last so its tools take priority.
+if type -q mise
+    if status is-interactive
+        mise activate fish | source
     else
-        set _asdf_shims "$ASDF_DATA_DIR/shims"
+        mise activate fish --shims | source
+    end
+else
+    if test -e ~/.asdf/asdf.fish
+        source ~/.asdf/asdf.fish
+    else if test -e /opt/asdf-vm/asdf.fish
+        source /opt/asdf-vm/asdf.fish
     end
 
-    # Remove and re-prepend to maintain correct ordering in nested shells (eg tmux)
-    if set -l idx (contains -i -- $_asdf_shims $PATH)
-        set -e PATH[$idx]
+    if type -q asdf
+        set -gx ASDF_NODEJS_AUTO_ENABLE_COREPACK 1
+        set -l shims "$HOME/.asdf/shims"
+        if test -n "$ASDF_DATA_DIR"
+            set shims "$ASDF_DATA_DIR/shims"
+        end
+
+        # Keep shims first in nested shells (e.g. tmux).
+        fish_add_path --global --move --path $shims
     end
-    set -gx --prepend PATH $_asdf_shims
-    set --erase _asdf_shims
 end
 
 # fzf.fish bindings
