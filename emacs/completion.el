@@ -53,6 +53,9 @@ Use an Eglot hover snapshot when LSP is live, otherwise fall back to Helpful."
 (with-eval-after-load 'eglot
   (setq eglot-autoshutdown t
         eglot-events-buffer-config '(:size 0 :format full))
+  (when (executable-find "clice")
+    (add-to-list 'eglot-server-programs
+                 '((c-mode c-ts-mode c++-mode c++-ts-mode) . ("clice" "serve"))))
   (add-to-list 'eglot-server-programs
                '(elixir-ts-mode . ("dexter" "lsp"))))
 
